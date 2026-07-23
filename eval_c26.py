@@ -7,6 +7,7 @@ import os
 st.set_page_config(page_title="Chemie J11 Feedback", page_icon="🧪", layout="wide")
 
 DATA_FILE = "responses.json"
+RESET_PASSWORD = "EV01al_"  # Dein festgelegtes Passwort für den Reset
 
 def load_data():
     """Lädt die gespeicherten Antworten aus der JSON-Datei."""
@@ -87,18 +88,24 @@ with tabs[1]:
     st.title("📊 Live-Ergebnisse")
     
     # Steuerungsknöpfe für den Beamer
-    col1, col2, col3 = st.columns([1, 1, 2])
+    col1, col2 = st.columns([1, 2])
+    
     with col1:
         if st.button("🔄 Ergebnisse aktualisieren"):
             st.rerun()
             
     with col2:
-        # Button zum Zurücksetzen der Daten
-        if st.button("🗑️ Alle Daten löschen (Reset)"):
-            if os.path.exists(DATA_FILE):
-                os.remove(DATA_FILE)
-            st.success("Daten wurden zurückgesetzt!")
-            st.rerun()
+        # Passwort-geschützter Reset-Bereich in einem aufklappbaren Menü
+        with st.expander("🔑 Admin: Daten zurücksetzen"):
+            pwd_input = st.text_input("Passwort eingeben:", type="password", key="reset_pwd")
+            if st.button("🗑️ Endgültig löschen"):
+                if pwd_input == RESET_PASSWORD:
+                    if os.path.exists(DATA_FILE):
+                        os.remove(DATA_FILE)
+                    st.success("Erfolgreich gelöscht! Alle Daten stehen wieder auf 0.")
+                    st.rerun()
+                else:
+                    st.error("Falsches Passwort!")
             
     data = load_data()
     st.metric("Eingegangene Antworten", len(data))
