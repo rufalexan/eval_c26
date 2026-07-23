@@ -1,0 +1,105 @@
+import streamlit as st
+import pandas as pd
+import json
+import os
+
+st.set_page_config(page_title="Chemie J11 Feedback", page_icon="🧪", layout="wide")
+
+DATA_FILE = "responses.json"
+
+def load_data():
+    if os.path.exists(DATA_FILE):
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return []
+
+def save_response(new_response):
+    data = load_data()
+    data.append(new_response)
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+ITEMS_LIKERT = [
+    "1. Fachinhalte verständlich & anschaulich erklärt",
+    "2. Hilfreiche Erklärungen bei Fragen erhalten",
+    "3. Angemessenes Unterrichtstempo",
+    "4. Unterstützende Visualisierungen & Arbeitsblätter",
+    "5. Experimente haben zum Verständnis beigetragen",
+    "6. Klare Struktur & roter Faden im Unterricht",
+    "7. Transparente Leistungsmessung (Klausuren/Mündlich)",
+    "8. Angenehmes & wertschätzendes Arbeitsklima",
+    "9. Fehler machen war ohne Angst erlaubt",
+    "10. Eigene aktive Beteiligung (Selbstreflexion)",
+    "11. Regelmäßige Nachbereitung des Stoffs",
+    "12. Rechtzeitiges Nachfragen bei Lücken"
+]
+
+ITEMS_TEXT = [
+    "13. Was hat dir dieses Jahr besonders gut gefallen?",
+    "14. Was wünschst du dir fürs nächste Schuljahr?",
+    "15. Sonstige Anmerkungen an die Lehrkraft:"
+]
+
+tabs = st.tabs(["📝 Feedback ausfüllen (Schüler)", "📊 Live-Auswertung (Beamer)"])
+
+# TAB 1: SCHÜLER-FORMULAR
+with tabs[0]:
+    st.title("🧪 Chemie J11 – Anonymes Unterrichtsfeedback")
+    st.caption("Bitte bewerte ehrlich. Deine Antworten helfen mir, den Unterricht weiterzuentwickeln.")
+    
+    with st.form("feedback_form", clear_on_submit=True):
+        responses = {}
+        st.subheader("Bewertung (1 = Gar nicht, 4 = Voll zu)")
+        
+        for item in ITEMS_LIKERT:
+            responses[item] = st.radio(
+                item,
+                options=[1, 2, 3, 4],
+                format_func=lambda x: {1: "1 - Gar nicht", 2: "2 - Eher nicht", 3: "3 - Eher schon", 4: "4 - Voll zu"}[x],
+                horizontal=True,
+                index=3
+            )
+        
+        st.subheader("Freitext-Kommentare")
+        for item in ITEMS_TEXT:
+            responses[item] = st.text_area(item, height=80)
+            
+        submitted = st.form_submit_button("Feedback anonym absenden 🚀")
+        if submitted:
+            save_response(responses)
+            st.balloons()
+            st.success("Vielen Dank! Dein Feedback wurde erfolgreich gespeichert.")
+
+# TAB 2: LIVE-DASHBOARD FÜR DEN BEAMER
+with tabs[1]:
+    st.title("📊 Live-Ergebnisse")
+    
+    col1, col2 = st.columns([1, 4])
+    with col1:
+        if st.button("🔄 Ergebnisse aktualisieren"):
+            st.rerun()
+            
+    data = load_data()
+    st.metric("Eingegangene Antworten", len(data))
+    
+    if data:
+        df = pd.DataFrame(data)
+        
+        st.subheader("Durchschnittsnoten (Skala 1 - 4)")
+        avg_scores = {item: df[item].mean() for item in ITEMS_LIKERT if item in df.columns}
+        df_avg = pd.DataFrame(list(avg_scores.items()), columns=["Frage", "Notenschnitt"]).set_index("Frage")
+        
+        st.bar_chart(df_avg, y="Notenschnitt")
+        
+        st.subheader("Live-Kommentare")
+        for item in ITEMS_TEXT:
+            if item in df.columns:
+                st.write(f"**{item}**")
+                comments = [c for c in df[item].dropna() if str(c).strip()]
+                if comments:
+                    for c in comments:
+                        st.info(f"💬 {c}")
+                else:
+                    st.caption("Noch keine Kommentare abgegeben.")
+    else:
+        st.info("Noch keine Rückmeldungen vorhanden. Klicke oben auf 'Ergebnisse aktualisieren', wenn Schüler abgesendet haben.")
