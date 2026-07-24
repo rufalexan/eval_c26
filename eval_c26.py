@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import json
 import os
+from datetime import datetime
 
 # Konfiguration der Webseite
 st.set_page_config(page_title="Chemie J11 Feedback", page_icon="🧪", layout="wide")
@@ -20,8 +21,10 @@ def load_data():
     return []
 
 def save_response(new_response):
-    """Speichert eine neue Antwort in der JSON-Datei."""
+    """Speichert eine neue Antwort inklusive präzisem Zeitstempel."""
     data = load_data()
+    # Speichere die Absendezeit exakt ab
+    new_response["_timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     data.append(new_response)
     with open(DATA_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
@@ -87,7 +90,6 @@ with tabs[0]:
 with tabs[1]:
     st.title("📊 Live-Ergebnisse")
     
-    # Steuerungsknöpfe für den Beamer
     col1, col2 = st.columns([1, 2])
     
     with col1:
@@ -95,31 +97,68 @@ with tabs[1]:
             st.rerun()
             
     with col2:
-        # Passwort-geschützter Reset-Bereich in einem aufklappbaren Menü
-        with st.expander("🔑 Admin: Daten zurücksetzen"):
-            pwd_input = st.text_input("Passwort eingeben:", type="password", key="reset_pwd")
-            if st.button("🗑️ Endgültig löschen"):
+        # Passwort-geschützter Admin-Bereich
+        with st.expander("🔑 Admin: Export, Filter & Reset"):
+            pwd_input = st.text_input("Admin-Passwort:", type="password", key="reset_pwd")
+            
+            raw_export_data = load_data()
+            if raw_export_data:
+                df_export = pd.DataFrame(raw_export_data)
+                csv_bytes = df_export.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
+                
+                st.download_button(
+                    label="📥 Daten als CSV/Excel herunterladen",
+                    data=csv_bytes,
+                    file_name="chemie_j11_feedback_export.csv",
+                    mime="text/csv"
+                )
+            
+            st.divider()
+            if st.button("🗑️ Alle Daten löschen (Reset)"):
                 if pwd_input == RESET_PASSWORD:
                     if os.path.exists(DATA_FILE):
                         os.remove(DATA_FILE)
-                    st.success("Erfolgreich gelöscht! Alle Daten stehen wieder auf 0.")
+                    st.success("Alle Daten wurden gelöscht!")
                     st.rerun()
                 else:
                     st.error("Falsches Passwort!")
-            
-    data = load_data()
-    st.metric("Eingegangene Antworten", len(data))
+
+    raw_data = load_data()
     
-    st.divider()
-    
-    if data:
-        df = pd.DataFrame(data)
+    if raw_data:
+        df_all = pd.DataFrame(raw_data)
         
+        # Falls ältere Testdaten ohne Zeitstempel existieren
+        if "_timestamp" not in df_all.columns:
+            df_all["_timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            
+        df_all["_dt"] = pd.to_datetime(df_all["_timestamp"])
+        min_time = df_all["_dt"].min()
+        max_time = df_all["_dt"].max()
+        
+        # Zeit-Slider (wird aktiviert, sobald Antworten zu unterschiedlichen Zeiten eingehen)
+        if min_time != max_time:
+            st.write("---")
+            st.subheader("⏳ Zeitfenster filtern (Spam / Ausreißer ausblenden)")
+            time_range = st.slider(
+                "Nur Antworten im folgenden Zeitraum berücksichtigen:",
+                min_value=min_time.to_pydatetime(),
+                max_value=max_time.to_pydatetime(),
+                value=(min_time.to_pydatetime(), max_time.to_pydatetime()),
+                format="HH:MM:SS"
+            )
+            df = df_all[(df_all["_dt"] >= time_range[0]) & (df_all["_dt"] <= time_range[1])].copy()
+        else:
+            df = df_all.copy()
+            
+        st.metric("Angezeigte / Gesamte Antworten", f"{len(df)} von {len(df_all)}")
+        st.divider()
+        
+        # DIAGRAMME
         st.subheader("Durchschnittsnoten (Skala 1 - 4)")
         avg_scores = {item: df[item].mean() for item in ITEMS_LIKERT if item in df.columns}
         df_avg = pd.DataFrame(list(avg_scores.items()), columns=["Frage", "Notenschnitt"]).set_index("Frage")
         
-        # Säulendiagramm der Durchschnittsnoten
         st.bar_chart(df_avg, y="Notenschnitt")
         
         st.divider()
@@ -134,5 +173,12 @@ with tabs[1]:
                         st.info(f"💬 {c}")
                 else:
                     st.caption("Noch keine Kommentare abgegeben.")
+                    
+        # ZEITAUFGELÖSTE DETAIL-TABELLE
+        st.divider()
+        with st.expander("🔍 Zeitaufgelöste Detail-Tabelle (Eingangszeiten prüfen)"):
+            st.dataframe(df_all[["_timestamp"] + ITEMS_LIKERT + ITEMS_TEXT])
+
     else:
+        st.metric("Eingegangene Antworten", 0)
         st.info("Noch keine Rückmeldungen vorhanden. Sobald Schüler absenden, klicke oben auf 'Ergebnisse aktualisieren'.")
