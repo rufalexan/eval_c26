@@ -3,7 +3,9 @@ import pandas as pd
 import json
 import os
 import time
+import uuid
 from datetime import datetime
+import streamlit.components.v1 as components
 
 # Konfiguration der Webseite
 st.set_page_config(page_title="Unterrichtsfeedback", page_icon="🧪", layout="wide")
@@ -11,7 +13,7 @@ st.set_page_config(page_title="Unterrichtsfeedback", page_icon="🧪", layout="w
 DATA_FILE = "responses.json"
 RESET_PASSWORD = "EV01al_"  # Dein Admin-Passwort
 
-# Liste von Wörtern, die in Kommentaren auf dem Beamer ausgeblendet werden
+# Schimpfwort-Filter für Beamer-Ansicht
 BAD_WORDS = ["scheiße", "scheiss", "kacke", "dumm", "hurensohn", "idiot", "penner", "sack", "bastard"]
 
 def load_data():
@@ -25,7 +27,7 @@ def load_data():
     return []
 
 def save_response(new_response):
-    """Speichert eine neue Antwort inklusive präzisem Zeitstempel."""
+    """Speichert eine neue Antwort inklusive Zeitstempel und Geräte-ID."""
     data = load_data()
     new_response["_timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     data.append(new_response)
@@ -41,6 +43,13 @@ def clean_comment(text):
         if word in cleaned.lower():
             return "⚠️ [Kommentar wegen unangebrachter Wortwahl ausgeblendet]"
     return text
+
+# Hilfsfunktion: Anonyme Geräte-ID via LocalStorage / Session initialisieren
+def get_or_create_device_id():
+    if "device_id" not in st.session_state:
+        # Erstelle eine kurze, eindeutige ID für dieses Gerät (z.B. Geræt_a8f3b1c2)
+        st.session_state["device_id"] = f"Gerät_{uuid.uuid4().hex[:8]}"
+    return st.session_state["device_id"]
 
 # Fragenkatalog
 ITEMS_LIKERT = [
@@ -78,7 +87,9 @@ with tabs[0]:
     )
     st.divider()
 
-    # Prüfen, ob dieses Gerät in der aktuellen Sitzung bereits abgestimmt hat
+    device_id = get_or_create_device_id()
+
+    # Prüfen, ob mit diesem Gerät in dieser Sitzung bereits abgestimmt wurde
     if st.session_state.get("submitted", False) or st.query_params.get("voted") == "true":
         st.success("✅ Vielen Dank! Dein Feedback wurde bereits erfolgreich übermittelt.")
         st.info("Von diesem Gerät kann keine weitere Antwort gesendet werden.")
@@ -102,7 +113,10 @@ with tabs[0]:
                 
             submitted = st.form_submit_button("Feedback anonym absenden 🚀")
             if submitted:
-                # Anti-Spam-Verzögerung (2 Sekunden Denkpause für den Server gegen Bot-Skripte)
+                # Füge die Geräte-ID zur Antwort hinzu
+                responses["_device_id"] = device_id
+                
+                # Anti-Spam-Sperre: 2 Sekunden Absendeverzögerung
                 with st.spinner("Feedback wird anonym übertragen..."):
                     time.sleep(2)
                 
@@ -122,7 +136,7 @@ with tabs[0]:
 with tabs[1]:
     st.title("📊 Live-Ergebnisse")
     
-    # Passwort-Abfrage für die gesamte Auswertung
+    # Passwort-Abfrage für die Auswertung
     admin_pwd = st.text_input("Bitte Admin-Passwort eingeben, um Ergebnisse zu sehen:", type="password", key="admin_auth_pwd")
     
     if admin_pwd == RESET_PASSWORD:
@@ -156,12 +170,14 @@ with tabs[1]:
             
             if "_timestamp" not in df_all.columns:
                 df_all["_timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            if "_device_id" not in df_all.columns:
+                df_all["_device_id"] = "unbekannt"
                 
             df_all["_dt"] = pd.to_datetime(df_all["_timestamp"])
             min_time = df_all["_dt"].min()
             max_time = df_all["_dt"].max()
             
-            # Zeit-Slider (aktiviert bei unterschiedlichen Absendezeiten)
+            # Zeit-Slider
             if min_time != max_time:
                 st.write("---")
                 st.subheader("⏳ Zeitfenster filtern (Spam / Ausreißer ausblenden)")
@@ -195,16 +211,15 @@ with tabs[1]:
                     comments = [c for c in df[item].dropna() if str(c).strip()]
                     if comments:
                         for c in comments:
-                            # Wendet den Schimpfwort-Filter für den Beamer an
                             safe_c = clean_comment(c)
                             st.info(f"💬 {safe_c}")
                     else:
                         st.caption("Noch keine Kommentare abgegeben.")
                         
-            # ZEITAUFGELÖSTE DETAIL-TABELLE
+            # ZEITAUFGELÖSTE DETAIL-TABELLE MIT GERÄTE-ID & UHRZEIT
             st.divider()
-            with st.expander("🔍 Zeitaufgelöste Detail-Tabelle (Eingangszeiten & Rohdaten)"):
-                cols = ["_timestamp"] + [c for c in ITEMS_LIKERT + ITEMS_TEXT if c in df_all.columns]
+            with st.expander("🔍 Zeitaufgelöste Detail-Tabelle (Geräte-IDs & Uhrzeiten prüfen)"):
+                cols = ["_timestamp", "_device_id"] + [c for c in ITEMS_LIKERT + ITEMS_TEXT if c in df_all.columns]
                 st.dataframe(df_all[cols])
 
         else:
